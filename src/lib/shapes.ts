@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { bakeDiceMaps } from './diceNormalMap'
+import { applyInsetBevel } from './insetBevel'
 
 export type ShapeKind = 'd4' | 'd6' | 'd8' | 'd10' | 'd12' | 'd100'
 
@@ -42,7 +43,7 @@ const TARGET_SIZE = 1.6
 // Shared helpers
 // ─────────────────────────────────────────────────────────────────────────
 
-type FaceGroup = {
+export type FaceGroup = {
   // Triangle indices (into the non-indexed vertex list, in multiples of 3)
   // that belong to this logical face. For a Platonic triangle face this is
   // a single triangle; for a d6 quad it's 2 triangles; for a d12 pentagon
@@ -272,16 +273,17 @@ function buildD4(): DieDef {
   const faces: FaceGroup[] = triangles.map((t) => makeFaceGroup(pos, [t]))
   verifyOutwardNormals('d4', faces)
 
-  base.computeVertexNormals()
-  applyAtlasUVs(base, faces, 2, 2)
+  const beveled = applyInsetBevel(base, faces)
+  verifyOutwardNormals('d4', beveled.faces)
+  applyAtlasUVs(beveled.geometry, beveled.faces, 2, 2)
 
   const faceMap = [1, 2, 3, 4]
   const { emissiveMap: atlas, normalMap } = bakeDiceMaps(faceMap, 2, 2)
 
   return {
     kind: 'd4',
-    geometry: base,
-    faceNormals: faces.map((f) => f.normal.clone()),
+    geometry: beveled.geometry,
+    faceNormals: beveled.faces.map((f) => f.normal.clone()),
     faceMap,
     size: TARGET_SIZE,
     physics: {
@@ -338,8 +340,9 @@ function buildD6(): DieDef {
     7,
   )
 
-  base.computeVertexNormals()
-  applyAtlasUVs(base, faces, 3, 2)
+  const beveled = applyInsetBevel(base, faces)
+  verifyOutwardNormals('d6', beveled.faces)
+  applyAtlasUVs(beveled.geometry, beveled.faces, 3, 2)
 
   // Atlas cells are keyed by face index, so we bake numerals in the same
   // order as `faceMap`.
@@ -347,8 +350,8 @@ function buildD6(): DieDef {
 
   return {
     kind: 'd6',
-    geometry: base,
-    faceNormals: faces.map((f) => f.normal.clone()),
+    geometry: beveled.geometry,
+    faceNormals: beveled.faces.map((f) => f.normal.clone()),
     faceMap,
     size: TARGET_SIZE,
     physics: {
@@ -396,7 +399,6 @@ function buildD8(): DieDef {
   // Rebuild geometry with faces in the reordered position-buffer order so
   // face index i maps to atlas cell i.
   const remapped = remapNonIndexedGeometry(base, order, 3)
-  remapped.computeVertexNormals()
 
   // Recompute face groups on the remapped geometry (UVs need the new vertex
   // indices).
@@ -406,13 +408,15 @@ function buildD8(): DieDef {
     remappedFaces.push(makeFaceGroup(remappedPos, [i]))
   }
 
-  applyAtlasUVs(remapped, remappedFaces, 4, 2)
+  const beveled = applyInsetBevel(remapped, remappedFaces)
+  verifyOutwardNormals('d8', beveled.faces)
+  applyAtlasUVs(beveled.geometry, beveled.faces, 4, 2)
   const { emissiveMap: atlas, normalMap } = bakeDiceMaps(faceMap, 4, 2)
 
   return {
     kind: 'd8',
-    geometry: remapped,
-    faceNormals: remappedFaces.map((f) => f.normal.clone()),
+    geometry: beveled.geometry,
+    faceNormals: beveled.faces.map((f) => f.normal.clone()),
     faceMap,
     size: TARGET_SIZE,
     physics: {
@@ -462,7 +466,6 @@ function buildD12(): DieDef {
   // For pentagon faces each "face" occupies 9 consecutive non-indexed
   // vertices, so the remap needs to move 9 verts at a time.
   const remapped = remapNonIndexedGeometry(base, order, 9)
-  remapped.computeVertexNormals()
 
   const remappedPos = remapped.attributes.position as THREE.BufferAttribute
   const remappedFaces: FaceGroup[] = []
@@ -473,13 +476,15 @@ function buildD12(): DieDef {
     remappedFaces.push(makeFaceGroup(remappedPos, tris, allVertIdx))
   }
 
-  applyAtlasUVs(remapped, remappedFaces, 4, 3)
+  const beveled = applyInsetBevel(remapped, remappedFaces)
+  verifyOutwardNormals('d12', beveled.faces)
+  applyAtlasUVs(beveled.geometry, beveled.faces, 4, 3)
   const { emissiveMap: atlas, normalMap } = bakeDiceMaps(faceMap, 4, 3)
 
   return {
     kind: 'd12',
-    geometry: remapped,
-    faceNormals: remappedFaces.map((f) => f.normal.clone()),
+    geometry: beveled.geometry,
+    faceNormals: beveled.faces.map((f) => f.normal.clone()),
     faceMap,
     size: TARGET_SIZE,
     physics: {
@@ -664,8 +669,9 @@ function buildD10(): DieDef {
     9,
   )
 
-  geometry.computeVertexNormals()
-  applyAtlasUVs(geometry, faces, 5, 2)
+  const beveled = applyInsetBevel(geometry, faces)
+  verifyOutwardNormals('d10', beveled.faces)
+  applyAtlasUVs(beveled.geometry, beveled.faces, 5, 2)
 
   // d10 labels are plain digits '0'..'9' — the "0" is NOT padded like d100.
   const labels = faceMap.map(String)
@@ -673,8 +679,8 @@ function buildD10(): DieDef {
 
   return {
     kind: 'd10',
-    geometry,
-    faceNormals: faces.map((f) => f.normal.clone()),
+    geometry: beveled.geometry,
+    faceNormals: beveled.faces.map((f) => f.normal.clone()),
     faceMap,
     size: TARGET_SIZE,
     physics: {
@@ -706,8 +712,9 @@ function buildD100(): DieDef {
     90,
   )
 
-  geometry.computeVertexNormals()
-  applyAtlasUVs(geometry, faces, 5, 2)
+  const beveled = applyInsetBevel(geometry, faces)
+  verifyOutwardNormals('d100', beveled.faces)
+  applyAtlasUVs(beveled.geometry, beveled.faces, 5, 2)
 
   // d100 labels are always two-digit: '00', '10', '20', ..., '90'.
   const labels = faceMap.map((n) => n.toString().padStart(2, '0'))
@@ -715,8 +722,8 @@ function buildD100(): DieDef {
 
   return {
     kind: 'd100',
-    geometry,
-    faceNormals: faces.map((f) => f.normal.clone()),
+    geometry: beveled.geometry,
+    faceNormals: beveled.faces.map((f) => f.normal.clone()),
     faceMap,
     size: TARGET_SIZE,
     physics: {

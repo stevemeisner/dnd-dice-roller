@@ -22,10 +22,10 @@ import { buildNumberAtlas } from './diceAtlas'
 
 // ─── Tunables ───────────────────────────────────────────────────────────
 // Surface these so we can nudge visuals without touching the algorithm.
-const BEVEL_FRACTION = 0.06 // bevel margin = max(4, cellSize * BEVEL_FRACTION)
-const BEVEL_MIN_PX = 4
-const BEVEL_MAX_ANGLE_DEG = 40 // max tilt at cell edge
-const ENGRAVE_STRENGTH = 0.02 // Sobel multiplier — higher = deeper-looking engrave
+const BEVEL_FRACTION = 0.08 // bevel margin = max(4, cellSize * BEVEL_FRACTION)
+const BEVEL_MIN_PX = 5
+const BEVEL_MAX_ANGLE_DEG = 45 // max tilt at cell edge
+const ENGRAVE_STRENGTH = 0.04 // Sobel multiplier — subtle-to-moderate engrave
 const ENGRAVE_BLUR_PASSES = 2 // soften the digit mask before taking gradients
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -149,17 +149,15 @@ export function buildNormalAtlas(
         dy = m02 + 2 * m12 + m22 - (m00 + 2 * m10 + m20)
       }
 
-      // Engraved appearance:
-      //   nx = -dx * k   (tilt away from the bright digit-body in X)
-      //   ny = +dy * k   (canvas Y is down → flip sign to match OpenGL +Y=up,
-      //                  which means -(-dy)=+dy relative to canvas dy)
-      //
-      // Polarity sanity: with a top-right light, a recessed digit should show
-      // highlights along the top+right of each stroke and shadow along the
-      // bottom+left. The signs below produce that assuming Sobel dx/dy point
-      // dark→bright. If the digit looks raised instead, flip both signs.
-      const engX = -dx * ENGRAVE_STRENGTH
-      const engY = dy * ENGRAVE_STRENGTH
+      // Engraved appearance: digits should look recessed (lower than the
+      // face plane). Sobel dx/dy point dark→bright (toward the digit body).
+      // For a RECESSED stroke the normals along the stroke's border tilt
+      // INTO the digit (toward the dark body). So we want the normal to
+      // point TOWARD increasing brightness — i.e., in the same direction
+      // as Sobel's gradient. Visible confirmation in-browser: raised
+      // digits → flip both signs.
+      const engX = dx * ENGRAVE_STRENGTH
+      const engY = -dy * ENGRAVE_STRENGTH
 
       // ── Composite ──
       let nx = bevelX + engX

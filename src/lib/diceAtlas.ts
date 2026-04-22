@@ -112,7 +112,10 @@ export function buildDiceMaterial(
   }
   if (normalMap) {
     params.normalMap = normalMap
-    params.normalScale = new THREE.Vector2(1.0, 1.0)
+    // 1.5 reads at normal viewing distance without digits looking cartoonish.
+    // The real depth comes from the geometric inset-bevel pass (see shapes.ts);
+    // the normal map just adds micro-detail (edge shading + faint engraving).
+    params.normalScale = new THREE.Vector2(1.5, 1.5)
   }
   return new THREE.MeshPhysicalMaterial(params)
 }
