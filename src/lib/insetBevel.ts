@@ -195,10 +195,27 @@ export function applyInsetBevel(
     }
   }
 
+  // ─── Pass 2b: Build corner groups. Each original vertex of the
+  // polyhedron is shared by N faces; after inset, each face has its own
+  // inset vertex near that original corner, leaving an N-gon hole. We fill
+  // those holes with corner-cap fans.
+  type CornerEntry = { inset: THREE.Vector3; origVertex: THREE.Vector3 }
+  const cornerMap = new Map<PositionKey, CornerEntry[]>()
+  for (const of of ordered) {
+    for (let i = 0; i < of.boundary.length; i++) {
+      const k = posKey(of.boundary[i])
+      const arr = cornerMap.get(k) ?? []
+      arr.push({ inset: of.inset[i], origVertex: of.boundary[i] })
+      cornerMap.set(k, arr)
+    }
+  }
+
   // ─── Pass 3: Count output vertex slots.
   // Interior: per face, polygon triangulated as a fan around its centroid
   // → boundary.length triangles × 3 verts.
   // Bevel strips: per unique shared edge, 2 triangles × 3 verts.
+  // Corner caps: per original vertex with N inset copies, (N-2) fan
+  //   triangles × 3 verts (standard polygon fan count).
   let interiorVertCount = 0
   for (const of of ordered) interiorVertCount += of.boundary.length * 3
 
@@ -207,7 +224,12 @@ export function applyInsetBevel(
     if (sides.length === 2) bevelVertCount += 6
   }
 
-  const totalVerts = interiorVertCount + bevelVertCount
+  let cornerVertCount = 0
+  for (const group of cornerMap.values()) {
+    if (group.length >= 3) cornerVertCount += (group.length - 2) * 3
+  }
+
+  const totalVerts = interiorVertCount + bevelVertCount + cornerVertCount
   const outArr = new Float32Array(totalVerts * 3)
   let cursor = 0
 
@@ -309,6 +331,48 @@ export function applyInsetBevel(
     pushVert(A.insetAtA)
     pushVert(b_at_A_kb)
     pushVert(b_at_A_ka)
+  }
+
+  // ─── Pass 6: Emit corner caps. Each original vertex becomes a small
+  // N-gon of inset vertices; fan it into (N-2) triangles so the die isn't
+  // see-through at the corners. Fan order is CCW looking from outside the
+  // die, determined by sorting the inset copies around the outward normal
+  // at that corner (which, for an origin-centered polyhedron, is just the
+  // original vertex direction).
+  const tmpX = new THREE.Vector3()
+  const tmpY = new THREE.Vector3()
+  for (const group of cornerMap.values()) {
+    if (group.length < 3) continue
+    const origV = group[0].origVertex
+
+    // Outward direction at this corner. For Platonic solids built in shapes.ts
+    // this equals the normalized vertex position. We pick any non-parallel
+    // axis to seed a local tangent basis.
+    const outward = origV.clone().normalize()
+    const seed = Math.abs(outward.y) < 0.9
+      ? new THREE.Vector3(0, 1, 0)
+      : new THREE.Vector3(1, 0, 0)
+    tmpX.crossVectors(seed, outward).normalize()
+    tmpY.crossVectors(outward, tmpX).normalize()
+
+    // Sort inset copies by angle around the outward axis so the fan walks
+    // the corner polygon in order.
+    const withAngle = group.map((g) => {
+      const rel = new THREE.Vector3().subVectors(g.inset, origV)
+      const x = rel.dot(tmpX)
+      const y = rel.dot(tmpY)
+      return { inset: g.inset, angle: Math.atan2(y, x) }
+    })
+    withAngle.sort((a, b) => a.angle - b.angle)
+
+    // Fan from verts[0]. Triangle winding (0, i, i+1) is CCW when viewed
+    // along -outward (i.e., from outside the die looking at the corner),
+    // which matches our convention for every other emitted triangle.
+    for (let i = 1; i < withAngle.length - 1; i++) {
+      pushVert(withAngle[0].inset)
+      pushVert(withAngle[i].inset)
+      pushVert(withAngle[i + 1].inset)
+    }
   }
 
   const outGeom = new THREE.BufferGeometry()
