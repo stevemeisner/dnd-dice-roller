@@ -1,0 +1,12 @@
+node_modules
+dist
+.DS_Store
+*.log
+.vite
+*.tsbuildinfo
+
+# Original high-res model downloads (we only ship the optimized version in public/)
+models/*.glb
+models/*.fbx
+models/*.zip
+!models/CREDITS.md
