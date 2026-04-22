@@ -146,7 +146,10 @@ export function applyInsetBevel(
   faces: FaceGroup[],
   options?: { insetFraction?: number },
 ): { geometry: THREE.BufferGeometry; faces: FaceGroup[] } {
-  const insetFraction = options?.insetFraction ?? 0.14
+  // Smaller inset = smaller bevel band = less obvious any winding/gap
+  // artifacts at the corners. 0.06 is close to a real Chessex die's edge
+  // bevel proportion.
+  const insetFraction = options?.insetFraction ?? 0.06
   const pos = geometry.attributes.position as THREE.BufferAttribute
 
   // ─── Pass 1: Recover each face's polygon boundary and inset it.

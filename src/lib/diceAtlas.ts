@@ -109,6 +109,10 @@ export function buildDiceMaterial(
     emissive: '#d4a847',
     emissiveIntensity: 0.9,
     emissiveMap: atlas,
+    // DoubleSide so any accidentally-reversed bevel-strip or corner-cap
+    // triangles from the inset bevel pass still render instead of
+    // silently back-face culling and leaving the die see-through.
+    side: THREE.DoubleSide,
   }
   if (normalMap) {
     params.normalMap = normalMap
