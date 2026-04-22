@@ -91,8 +91,15 @@ function shouldUnderline(n: number): boolean {
 // body color is a deep twilight blue with a clearcoat gloss. We have no
 // <Environment> in the scene right now, but the clearcoat + roughness still
 // reads nicely under the existing directional + hemisphere lights.
-export function buildDiceMaterial(atlas: THREE.CanvasTexture): THREE.MeshPhysicalMaterial {
-  return new THREE.MeshPhysicalMaterial({
+//
+// An optional `normalMap` (baked by `buildNormalAtlas` in diceNormalMap.ts)
+// gives each face chamfered edges + engraved numerals without new geometry.
+// Omit it and the material behaves exactly like before (backwards compatible).
+export function buildDiceMaterial(
+  atlas: THREE.CanvasTexture,
+  normalMap?: THREE.CanvasTexture,
+): THREE.MeshPhysicalMaterial {
+  const params: THREE.MeshPhysicalMaterialParameters = {
     color: '#1b3a8a',
     roughness: 0.35,
     metalness: 0.0,
@@ -102,5 +109,10 @@ export function buildDiceMaterial(atlas: THREE.CanvasTexture): THREE.MeshPhysica
     emissive: '#d4a847',
     emissiveIntensity: 0.9,
     emissiveMap: atlas,
-  })
+  }
+  if (normalMap) {
+    params.normalMap = normalMap
+    params.normalScale = new THREE.Vector2(1.0, 1.0)
+  }
+  return new THREE.MeshPhysicalMaterial(params)
 }

@@ -5,6 +5,7 @@ import { RigidBody, type RapierRigidBody } from '@react-three/rapier'
 import { topFace, type DiceFace } from '../lib/diceMath'
 import { buildDie, type DieDef, type ShapeKind } from '../lib/shapes'
 import { buildDiceMaterial } from '../lib/diceAtlas'
+import { DRAMATIC_DROP, STANDARD_ROLL, useFade } from './useFade'
 
 const SETTLE_FRAMES = 24
 const SETTLE_SPEED = 0.08
@@ -23,6 +24,12 @@ type Props = {
   def: DieDef
   onResult: (r: DieResult) => void
   onRolling: () => void
+  // When true, the die fades out (does not re-roll). Near-zero opacity fires onFaded.
+  leaving?: boolean
+  onFaded?: () => void
+  // Higher drop + stronger downward velocity on the first auto-roll — used
+  // for the "thrown in from above" feel after a shape swap.
+  dramatic?: boolean
 }
 
 // Module-level cache so repeated mounts of the same kind don't re-bake
@@ -41,7 +48,7 @@ export function useDieDef(kind: ShapeKind): DieDef {
 }
 
 export const Die = forwardRef<DieHandle, Props>(function Die(
-  { def, onResult, onRolling },
+  { def, onResult, onRolling, leaving = false, onFaded, dramatic = false },
   ref,
 ) {
   const bodyRef = useRef<RapierRigidBody>(null)
@@ -50,7 +57,10 @@ export const Die = forwardRef<DieHandle, Props>(function Die(
   const calibFaceRef = useRef<number | null>(null)
 
   // Procedural material — shared across renders of the same kind via useMemo.
-  const material = useMemo(() => buildDiceMaterial(def.atlas), [def.atlas])
+  const material = useMemo(
+    () => buildDiceMaterial(def.atlas, def.normalMap),
+    [def.atlas, def.normalMap],
+  )
 
   // Expose face normals in the same DiceFace shape the GLB D20 uses so
   // existing helpers (topFace) work unchanged.
@@ -59,13 +69,15 @@ export const Die = forwardRef<DieHandle, Props>(function Die(
     [def.faceNormals],
   )
 
-  const performRoll = () => {
+  const performRoll = (opts?: { dramatic?: boolean }) => {
     const body = bodyRef.current
     if (!body) return
 
-    const px = (Math.random() - 0.5) * 1.2
-    const pz = (Math.random() - 0.5) * 1.2
-    body.setTranslation({ x: px, y: 4.5, z: pz }, true)
+    const tune = opts?.dramatic ? DRAMATIC_DROP : STANDARD_ROLL
+
+    const px = (Math.random() - 0.5) * tune.xzJitter
+    const pz = (Math.random() - 0.5) * tune.xzJitter
+    body.setTranslation({ x: px, y: tune.y, z: pz }, true)
 
     const q = new THREE.Quaternion().setFromEuler(
       new THREE.Euler(
@@ -78,17 +90,17 @@ export const Die = forwardRef<DieHandle, Props>(function Die(
 
     body.setLinvel(
       {
-        x: (Math.random() - 0.5) * 6,
-        y: -1,
-        z: (Math.random() - 0.5) * 6,
+        x: (Math.random() - 0.5) * tune.velXZJitter,
+        y: tune.velY,
+        z: (Math.random() - 0.5) * tune.velXZJitter,
       },
       true,
     )
     body.setAngvel(
       {
-        x: (Math.random() - 0.5) * 28,
-        y: (Math.random() - 0.5) * 28,
-        z: (Math.random() - 0.5) * 28,
+        x: (Math.random() - 0.5) * tune.torque,
+        y: (Math.random() - 0.5) * tune.torque,
+        z: (Math.random() - 0.5) * tune.torque,
       },
       true,
     )
@@ -110,17 +122,28 @@ export const Die = forwardRef<DieHandle, Props>(function Die(
   }
 
   useImperativeHandle(ref, () => ({
-    roll: performRoll,
+    roll: () => performRoll(),
     showFace,
     exitCalibration,
     faces,
   }))
 
+  // Initial auto-roll. `dramatic=true` (set by App when this mount comes
+  // from a shape swap) uses a higher drop + stronger downward velocity.
+  // Fire on the next animation frame instead of after a 250ms timeout:
+  // the old delay let gravity pull the die down ~1 unit before performRoll
+  // teleported it back up, which read as a visible "flash" mid-drop.
   useEffect(() => {
-    const t = setTimeout(performRoll, 250)
-    return () => clearTimeout(t)
+    const h = requestAnimationFrame(() => performRoll({ dramatic }))
+    return () => cancelAnimationFrame(h)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Fade controller. The procedural die owns a single material; we still
+  // route through the shared root-based helper so GLB and procedural dice
+  // behave identically during the swap animation.
+  const meshRef = useRef<THREE.Mesh | null>(null)
+  useFade(meshRef, { leaving, onFaded })
 
   const upVec = useMemo(() => new THREE.Vector3(0, 1, 0), [])
   const calibQuat = useMemo(() => new THREE.Quaternion(), [])
@@ -180,9 +203,16 @@ export const Die = forwardRef<DieHandle, Props>(function Die(
     }
   })
 
+  // Spawn above the arena so the die doesn't flash at y=0 (half-inside the
+  // floor) while waiting for the intro setTimeout to fire. For a dramatic
+  // swap-in the starting height is even higher so the 250ms pre-roll still
+  // reads as a real drop.
+  const spawnY = dramatic ? DRAMATIC_DROP.y : STANDARD_ROLL.y
+
   return (
     <RigidBody
       ref={bodyRef}
+      position={[0, spawnY, 0]}
       colliders="hull"
       mass={def.physics.mass}
       restitution={def.physics.restitution}
@@ -191,7 +221,7 @@ export const Die = forwardRef<DieHandle, Props>(function Die(
       angularDamping={def.physics.angularDamping}
       ccd
     >
-      <mesh geometry={def.geometry} material={material} castShadow receiveShadow />
+      <mesh ref={meshRef} geometry={def.geometry} material={material} castShadow receiveShadow />
     </RigidBody>
   )
 })

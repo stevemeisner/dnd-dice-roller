@@ -4,6 +4,7 @@ import { useGLTF } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { RigidBody, type RapierRigidBody } from '@react-three/rapier'
 import { extractFaceNormals, topFace, type DiceFace } from '../lib/diceMath'
+import { DRAMATIC_DROP, STANDARD_ROLL, useFade } from './useFade'
 
 const MODEL_URL = '/d20.glb'
 const TARGET_DIAMETER = 1.6
@@ -25,9 +26,20 @@ export type DiceHandle = {
 type Props = {
   onResult: (r: RollResult) => void
   onRolling: () => void
+  // When true, the die fades out (does not re-roll). When it reaches
+  // near-zero opacity, `onFaded` fires — the parent uses that to unmount.
+  leaving?: boolean
+  onFaded?: () => void
+  // When true, the first auto-roll after mount uses a higher starting
+  // position + stronger downward velocity so the swap feels like someone
+  // just chucked the die into the arena.
+  dramatic?: boolean
 }
 
-export const Dice = forwardRef<DiceHandle, Props>(function Dice({ onResult, onRolling }, ref) {
+export const Dice = forwardRef<DiceHandle, Props>(function Dice(
+  { onResult, onRolling, leaving = false, onFaded, dramatic = false },
+  ref,
+) {
   const gltf = useGLTF(MODEL_URL)
 
   // Clone, recenter on its bounding-box center, and rescale so the die
@@ -87,14 +99,15 @@ export const Dice = forwardRef<DiceHandle, Props>(function Dice({ onResult, onRo
   // reliable than toggling RigidBody type across Rapier versions.
   const calibFaceRef = useRef<number | null>(null)
 
-  const performRoll = () => {
+  const performRoll = (opts?: { dramatic?: boolean }) => {
     const body = bodyRef.current
     if (!body) return
 
-    // Drop from a random-ish spot above the table with strong random spin.
-    const px = (Math.random() - 0.5) * 1.2
-    const pz = (Math.random() - 0.5) * 1.2
-    body.setTranslation({ x: px, y: 4.5, z: pz }, true)
+    const tune = opts?.dramatic ? DRAMATIC_DROP : STANDARD_ROLL
+
+    const px = (Math.random() - 0.5) * (opts?.dramatic ? DRAMATIC_DROP.xzJitter : STANDARD_ROLL.xzJitter)
+    const pz = (Math.random() - 0.5) * (opts?.dramatic ? DRAMATIC_DROP.xzJitter : STANDARD_ROLL.xzJitter)
+    body.setTranslation({ x: px, y: tune.y, z: pz }, true)
 
     const q = new THREE.Quaternion().setFromEuler(
       new THREE.Euler(
@@ -107,17 +120,17 @@ export const Dice = forwardRef<DiceHandle, Props>(function Dice({ onResult, onRo
 
     body.setLinvel(
       {
-        x: (Math.random() - 0.5) * 6,
-        y: -1,
-        z: (Math.random() - 0.5) * 6,
+        x: (Math.random() - 0.5) * tune.velXZJitter,
+        y: tune.velY,
+        z: (Math.random() - 0.5) * tune.velXZJitter,
       },
       true,
     )
     body.setAngvel(
       {
-        x: (Math.random() - 0.5) * 28,
-        y: (Math.random() - 0.5) * 28,
-        z: (Math.random() - 0.5) * 28,
+        x: (Math.random() - 0.5) * tune.torque,
+        y: (Math.random() - 0.5) * tune.torque,
+        z: (Math.random() - 0.5) * tune.torque,
       },
       true,
     )
@@ -139,7 +152,7 @@ export const Dice = forwardRef<DiceHandle, Props>(function Dice({ onResult, onRo
   }
 
   useImperativeHandle(ref, () => ({
-    roll: performRoll,
+    roll: () => performRoll(),
     faces,
     peekTopFace: () => {
       const body = bodyRef.current
@@ -152,12 +165,24 @@ export const Dice = forwardRef<DiceHandle, Props>(function Dice({ onResult, onRo
     exitCalibration,
   }))
 
-  // Initial automatic roll so the scene isn't static on first load.
+  // Initial automatic roll so the scene isn't static on first load. Fire on
+  // the next frame instead of after 250ms — the old delay let gravity yank
+  // the die down ~1 unit before performRoll teleported it back up, which
+  // looked like a visible flash mid-drop during a shape swap.
   useEffect(() => {
-    const t = setTimeout(performRoll, 250)
-    return () => clearTimeout(t)
+    const h = requestAnimationFrame(() => performRoll({ dramatic }))
+    return () => cancelAnimationFrame(h)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Fade controller — no-op while `leaving=false`. When the parent flips
+  // `leaving=true` we animate every material under `scene` from opacity 1 → 0
+  // and fire `onFaded` so the parent can swap in the next die.
+  const fadeRootRef = useRef<THREE.Object3D | null>(scene)
+  useEffect(() => {
+    fadeRootRef.current = scene
+  }, [scene])
+  useFade(fadeRootRef, { leaving, onFaded })
 
   // Reused to avoid allocating per frame.
   const upVec = useMemo(() => new THREE.Vector3(0, 1, 0), [])
@@ -220,9 +245,14 @@ export const Dice = forwardRef<DiceHandle, Props>(function Dice({ onResult, onRo
     }
   })
 
+  // Spawn above the arena so the die doesn't flash at y=0 before the
+  // intro setTimeout fires. See matching comment in Die.tsx.
+  const spawnY = dramatic ? DRAMATIC_DROP.y : STANDARD_ROLL.y
+
   return (
     <RigidBody
       ref={bodyRef}
+      position={[0, spawnY, 0]}
       colliders="hull"
       mass={1.2}
       restitution={0.25}

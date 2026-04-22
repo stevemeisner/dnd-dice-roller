@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { buildNumberAtlas } from './diceAtlas'
+import { bakeDiceMaps } from './diceNormalMap'
 
 export type ShapeKind = 'd4' | 'd6' | 'd8' | 'd10' | 'd12' | 'd100'
 
@@ -29,6 +29,10 @@ export type DieDef = {
   // Generated emissive-map atlas; surfaced here so the Die component can
   // build a material without re-baking the texture on every render.
   atlas: THREE.CanvasTexture
+  // Procedural tangent-space normal map covering the same cells as `atlas`.
+  // Gives each face chamfered edges + engraved numerals. Baked once per kind
+  // alongside the emissive atlas by `bakeDiceMaps`.
+  normalMap: THREE.CanvasTexture
 }
 
 // Matches the GLB D20's target diameter so all dice read at the same scale.
@@ -272,7 +276,7 @@ function buildD4(): DieDef {
   applyAtlasUVs(base, faces, 2, 2)
 
   const faceMap = [1, 2, 3, 4]
-  const atlas = buildNumberAtlas(faceMap, 2, 2)
+  const { emissiveMap: atlas, normalMap } = bakeDiceMaps(faceMap, 2, 2)
 
   return {
     kind: 'd4',
@@ -289,6 +293,7 @@ function buildD4(): DieDef {
     },
     cockedThreshold: 0.88,
     atlas,
+    normalMap,
   }
 }
 
@@ -338,7 +343,7 @@ function buildD6(): DieDef {
 
   // Atlas cells are keyed by face index, so we bake numerals in the same
   // order as `faceMap`.
-  const atlas = buildNumberAtlas(faceMap, 3, 2)
+  const { emissiveMap: atlas, normalMap } = bakeDiceMaps(faceMap, 3, 2)
 
   return {
     kind: 'd6',
@@ -355,6 +360,7 @@ function buildD6(): DieDef {
     },
     cockedThreshold: 0.95,
     atlas,
+    normalMap,
   }
 }
 
@@ -401,7 +407,7 @@ function buildD8(): DieDef {
   }
 
   applyAtlasUVs(remapped, remappedFaces, 4, 2)
-  const atlas = buildNumberAtlas(faceMap, 4, 2)
+  const { emissiveMap: atlas, normalMap } = bakeDiceMaps(faceMap, 4, 2)
 
   return {
     kind: 'd8',
@@ -418,6 +424,7 @@ function buildD8(): DieDef {
     },
     cockedThreshold: 0.9,
     atlas,
+    normalMap,
   }
 }
 
@@ -467,7 +474,7 @@ function buildD12(): DieDef {
   }
 
   applyAtlasUVs(remapped, remappedFaces, 4, 3)
-  const atlas = buildNumberAtlas(faceMap, 4, 3)
+  const { emissiveMap: atlas, normalMap } = bakeDiceMaps(faceMap, 4, 3)
 
   return {
     kind: 'd12',
@@ -484,6 +491,7 @@ function buildD12(): DieDef {
     },
     cockedThreshold: 0.9,
     atlas,
+    normalMap,
   }
 }
 
@@ -661,7 +669,7 @@ function buildD10(): DieDef {
 
   // d10 labels are plain digits '0'..'9' — the "0" is NOT padded like d100.
   const labels = faceMap.map(String)
-  const atlas = buildNumberAtlas(faceMap, 5, 2, labels)
+  const { emissiveMap: atlas, normalMap } = bakeDiceMaps(faceMap, 5, 2, labels)
 
   return {
     kind: 'd10',
@@ -678,6 +686,7 @@ function buildD10(): DieDef {
     },
     cockedThreshold: 0.85,
     atlas,
+    normalMap,
   }
 }
 
@@ -702,7 +711,7 @@ function buildD100(): DieDef {
 
   // d100 labels are always two-digit: '00', '10', '20', ..., '90'.
   const labels = faceMap.map((n) => n.toString().padStart(2, '0'))
-  const atlas = buildNumberAtlas(faceMap, 5, 2, labels)
+  const { emissiveMap: atlas, normalMap } = bakeDiceMaps(faceMap, 5, 2, labels)
 
   return {
     kind: 'd100',
@@ -719,6 +728,7 @@ function buildD100(): DieDef {
     },
     cockedThreshold: 0.85,
     atlas,
+    normalMap,
   }
 }
 
